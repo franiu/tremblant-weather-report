@@ -89,7 +89,9 @@ def main():
             sys.exit("no report built today")
         stamp = site.add(ROOT / "docs", (DATA / "index.html").read_text(), pending, datetime.now(ZoneInfo(TZ)))
         save(STATE, {**pending, "published_date": today.isoformat()})
-        print(f"docs/reports/{stamp}/")
+        print(f"Saved docs/reports/{stamp}/ and docs/latest/.\n"
+              "Next (RUNBOOK.md steps 6-8): commit docs/ and state/latest.json together, push, check the "
+              "GitHub Pages deployment, then send one notification with the link to the latest report.")
     else:
         sys.exit(__doc__)
 
