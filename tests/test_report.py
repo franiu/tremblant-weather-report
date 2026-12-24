@@ -158,3 +158,11 @@ def test_site_keeps_old_reports_and_updates_latest(tmp_path):
     assert "second" in (tmp_path / "latest" / "index.html").read_text()
     index = (tmp_path / "index.html").read_text()
     assert index.index(b) < index.index(a) and "Thu Dec 24" in index and "65%" in index
+
+
+def test_second_run_on_a_day_compares_with_yesterday():
+    from snowreport.__main__ import earlier_day
+    yesterday = {"date": "2026-12-23"}
+    assert earlier_day(yesterday, TODAY) == yesterday
+    assert earlier_day({"date": "2026-12-24", "previous": yesterday}, TODAY) == yesterday
+    assert earlier_day({"date": "2026-12-24"}, TODAY) is None and earlier_day(None, TODAY) is None

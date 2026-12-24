@@ -30,6 +30,13 @@ def save(p, x):
     p.write_text(json.dumps(x, ensure_ascii=False, indent=2) + "\n")
 
 
+def earlier_day(state, today):
+    """The last report from before today, so a second run on one day still compares with yesterday."""
+    if state and state["date"] == today.isoformat():
+        return state.get("previous")
+    return state
+
+
 def footnote(st, fc, blog):
     out = [f"Forecast: {', '.join(fc['sources'])}", f"Blog: {blog.get('title', '').capitalize()}"]
     if st["mode"] == "official":
@@ -46,7 +53,7 @@ def footnote(st, fc, blog):
 
 def build(today):
     st, fc, blog, notes = (load(DATA / f"{n}.json") or {} for n in ("status", "forecast", "blog", "notes"))
-    state = load(STATE)
+    state = earlier_day(load(STATE), today)
     missing = [n for n, x in (("status", st), ("forecast", fc), ("notes", notes)) if not x]
     if missing:
         sys.exit(f"missing input: {', '.join(missing)}")
@@ -88,7 +95,8 @@ def main():
         if not pending or pending["date"] != today.isoformat():
             sys.exit("no report built today")
         stamp = site.add(ROOT / "docs", (DATA / "index.html").read_text(), pending, datetime.now(ZoneInfo(TZ)))
-        save(STATE, {**pending, "published_date": today.isoformat()})
+        previous = {k: v for k, v in (earlier_day(load(STATE), today) or {}).items() if k != "previous"}
+        save(STATE, {**pending, "published_date": today.isoformat(), "previous": previous or None})
         print(f"Saved docs/reports/{stamp}/ and docs/latest/.\n"
               "Next (RUNBOOK.md steps 6-8): commit docs/ and state/latest.json together, push, check the "
               "GitHub Pages deployment, then send one notification with the link to the latest report.")
