@@ -1,12 +1,12 @@
-// Saves the rendered text and JSON responses of the resort report and blog to data/raw/.
-// Uses a temporary browser profile and types nothing. The report page gets one visit; if the site
-// blocks it or shows no data, OpenSnow is used instead. A CAPTCHA is never answered or worked around.
+// Saves the resort blog to data/raw/, and OpenSnow's totals when today's trail list has not
+// arrived from the Mac (inbox/official.json). Uses a temporary browser profile and types nothing.
+// The resort's mountain report page blocks cloud visits, so it is only read on the Mac.
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const out = path.join(__dirname, '..', 'data', 'raw');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
-const REPORT = 'https://www.tremblant.ca/mountain-village/mountain-report';
+const nyDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(d);
 
 async function grab(ctx, name, url) {
   const page = await ctx.newPage(), json = [];
@@ -25,14 +25,11 @@ async function grab(ctx, name, url) {
   return page;
 }
 
-async function report(ctx) {
-  if (!process.argv.includes('--opensnow'))
+async function status(ctx) {
   try {
-    await grab(ctx, 'report', REPORT);
-    const got = JSON.parse(fs.readFileSync(path.join(out, 'report.json')));
-    if (got.some(r => new URL(r.url).hostname.endsWith('mtnpowder.com'))) return true;
-    console.error('report: no lift or trail data on the official page, using OpenSnow');
-  } catch (e) { console.error('report:', e.message.split('\n')[0]); }
+    const official = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'inbox', 'official.json')));
+    if (nyDay(new Date(official.captured_at)) === nyDay(new Date()) && !process.argv.includes('--opensnow')) return true;
+  } catch {}
   try { await grab(ctx, 'opensnow', 'https://opensnow.com/location/catremblant/snow-report'); return true; }
   catch (e) { console.error('opensnow:', e.message.split('\n')[0]); return false; }
 }
@@ -51,9 +48,8 @@ async function blog(ctx) {
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ locale: 'en-CA', viewport: { width: 1280, height: 1600 } });
-  const ok = await Promise.all([report(ctx), blog(ctx)]);
+  const ok = await Promise.all([status(ctx), blog(ctx)]);
   await browser.close();
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
-  fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify({ fetched: day }));
+  fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify({ fetched: nyDay(new Date()) }));
   process.exit(ok.every(Boolean) ? 0 : 1);
 })();

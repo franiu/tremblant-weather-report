@@ -1,12 +1,14 @@
 """Turn the saved pages in data/raw/ into status and blog records."""
 import json
 import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-DIFFICULTY = {"easy": "easy", "intermediate": "blue", "advanced intermediate": "black", "expert": "double_black"}
+from .config import TZ
 
-
-def is_open(x):
-    return str(x.get("StatusEnglish") or x.get("Status") or "").strip().lower() == "open"
+DIFFICULTY = {"Easy": "easy", "Difficult": "blue", "Very Difficult": "black", "Extreme Terrain": "double_black",
+              "Terrain Park": "park"}
+SECTOR = {"South Side": "Versant Sud", "North Side": "Versant Nord", "Versant Soleil": "Soleil", "The Edge": "Edge"}
 
 
 def number(x):
@@ -16,31 +18,33 @@ def number(x):
         return None
 
 
-def official(responses):
-    """The data feed behind the official mountain report page.
+def official(feed):
+    """Trail data from the resort's mountain report page, collected on the Mac (inbox/official.json).
 
-    Raises when the feed does not look as expected, so that wrong numbers are
+    Raises when the data does not look as expected, so that wrong numbers are
     never reported as official.
     """
-    feed = next(r["body"] for r in responses if "mtnpowder.com" in r["url"])
-    resort = feed["Resorts"][0] if "Resorts" in feed else feed
     trails, lifts = [], []
-    for area in resort["MountainAreas"]:
-        for t in area.get("Trails") or []:
-            trails.append({"name": t["Name"], "sector": area["Name"],
-                           "difficulty": DIFFICULTY[(t.get("DifficultyEnglish") or t["Difficulty"]).lower()],
-                           "open": is_open(t), "groomed": str(t.get("Grooming", "")).lower() == "yes",
-                           "snowmaking": str(t.get("SnowMaking", "")).lower() == "yes"})
-        lifts += [{"name": x["Name"], "sector": area["Name"], "open": is_open(x)} for x in area.get("Lifts") or []]
-    if len(trails) < 50 or len(lifts) < 8:
-        raise ValueError(f"implausible feed: {len(trails)} trails, {len(lifts)} lifts")
-    snow, summit = resort["SnowReport"], resort.get("CurrentConditions", {}).get("Summit", {})
-    fresh = snow.get("BaseArea") or {}
+    for area in feed["MountainAreas"]:
+        lifts += [{"name": x["Name"], "sector": area["Name"], "status": x["StatusEnglish"]} for x in area["Lifts"]]
+        for t in area["Trails"] if area["Name"] in SECTOR else []:
+            school = t["StatusEnglish"] == "open_ski_school_only"
+            trails.append({"name": t["Name"] + (" (ski school only)" if school else ""), "sector": SECTOR[area["Name"]],
+                           "difficulty": DIFFICULTY[t["Difficulty"]], "open": t["StatusEnglish"] == "open",
+                           "groomed": t["Grooming"] != "No", "snowmaking": t["SnowMaking"] == "Yes"})
+    snow, summit = feed["SnowReport"], feed["CurrentConditions"]["Summit"]
+    opened = sum(t["open"] for t in trails)
+    if len(trails) < 90 or len(lifts) < 10 or abs(opened - snow["TotalOpenTrails"]) > 5:
+        raise ValueError(f"unexpected data: {len(trails)} trails, {opened} open vs {snow['TotalOpenTrails']} reported")
+    captured = datetime.fromisoformat(feed["captured_at"]).astimezone(ZoneInfo(TZ))
+    fresh = snow["BaseArea"]
     return {"mode": "official", "trails": trails, "lifts": lifts,
-            "trails_open": sum(t["open"] for t in trails), "trails_total": len(trails),
-            "lifts_open": sum(x["open"] for x in lifts), "lifts_total": len(lifts),
+            "trails_open": snow["TotalOpenTrails"], "trails_total": snow["TotalTrails"],
+            "lifts_open": snow["TotalOpenLifts"], "lifts_total": snow["TotalLifts"],
             "new_snow_24h_cm": number(fresh.get("Last24HoursCm")), "new_snow_48h_cm": number(fresh.get("Last48HoursCm")),
-            "summit_temp_c": number(summit.get("TemperatureC")), "summit_wind_kmh": number(summit.get("WindStrengthKph"))}
+            "summit_temp_c": number(summit.get("TemperatureC")), "summit_wind_kmh": number(summit.get("WindStrengthKph")),
+            "conditions": snow.get("BaseConditions"), "message": snow.get("Message", ""),
+            "fetched": captured.date().isoformat(), "reported": f"{captured:%a %b %d %H:%M}"}
 
 
 def opensnow(text):
@@ -58,17 +62,22 @@ def opensnow(text):
             "reported": reported[1].strip() if reported else None}
 
 
-def collect(raw):
+def collect(raw, inbox):
     fetched = json.loads((raw / "meta.json").read_text())["fetched"]
+    st = None
     try:
-        st = official(json.loads((raw / "report.json").read_text()))
-    except (OSError, StopIteration, KeyError, IndexError, TypeError, ValueError) as e:
-        print(f"official report not usable ({type(e).__name__}: {e}); using OpenSnow")
+        st = official(json.loads(inbox.read_text()))
+        if st["fetched"] != fetched:
+            print(f"trail data from the Mac is from {st['reported']}, not today")
+            st = None
+    except (OSError, KeyError, TypeError, ValueError) as e:
+        print(f"no usable trail data from the Mac ({type(e).__name__}: {e})")
+    if not st:
         if not (raw / "opensnow.txt").exists():
-            raise SystemExit("no OpenSnow page saved either; rerun: node scripts/collect.js --opensnow")
-        st = opensnow((raw / "opensnow.txt").read_text())
+            raise SystemExit("OpenSnow was not saved either; rerun: node scripts/collect.js --opensnow")
+        st = {**opensnow((raw / "opensnow.txt").read_text()), "fetched": fetched}
     text = (raw / "blog-post.txt").read_text()
     title = re.search(r"SNOW REPORT & WEEKEND FORECAST[^\n]*", text, re.I)
     if not title:
         raise SystemExit("blog post was not read")
-    return {**st, "fetched": fetched}, {"title": title[0], "text": text, "fetched": fetched}
+    return st, {"title": title[0], "text": text, "fetched": fetched}

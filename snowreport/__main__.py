@@ -1,7 +1,7 @@
 """python3 -m snowreport {forecast|status|build|sent}
 
 forecast  fetch the forecast into data/forecast.json
-status    data/raw/ (from scripts/collect.js) -> data/status.json and data/blog.json
+status    inbox/official.json (from the Mac) or OpenSnow, plus the blog -> data/status.json and data/blog.json
 build     data/*.json -> data/report.html + data/email.json, if all gates pass
 sent      record today's report as sent; writes state/latest.json
 """
@@ -33,7 +33,8 @@ def save(p, x):
 def footnote(st, fc, blog):
     out = [f"Forecast: {', '.join(fc['sources'])}", f"Blog: {blog.get('title', '').capitalize()}"]
     if st["mode"] == "official":
-        out.append("Status: tremblant.ca mountain report")
+        out.append(f"Status: tremblant.ca mountain report, read {st['reported']}"
+                   + ("; no summit readings published" if st["summit_temp_c"] is None else ""))
     else:
         out.append("Status: OpenSnow (fallback), resort figures reported " + (st.get("reported") or "at an unknown time")
                    + "; no trail list or summit readings; snow converted from inches")
@@ -77,7 +78,7 @@ def main():
     if cmd == "forecast":
         save(DATA / "forecast.json", forecast.fetch(today))
     elif cmd == "status":
-        st, blog = status.collect(DATA / "raw")
+        st, blog = status.collect(DATA / "raw", ROOT / "inbox" / "official.json")
         save(DATA / "status.json", st)
         save(DATA / "blog.json", blog)
         print(st["mode"], f"{st['trails_open']}/{st['trails_total']} trails, {st['lifts_open']}/{st['lifts_total']} lifts;", blog["title"])

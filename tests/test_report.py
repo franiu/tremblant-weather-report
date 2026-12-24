@@ -94,10 +94,33 @@ def test_opensnow_parse():
     assert s["new_snow_24h_cm"] == 0 and s["reported"] == "Wed Dec 23 5:45am EST"
 
 
-def test_official_rejects_unexpected_feed():
+def feed(n_open=26):
+    def t(i, status="closed", difficulty="Easy"):
+        return {"Name": f"T{i}", "StatusEnglish": status, "Difficulty": difficulty, "Grooming": "Bottom", "SnowMaking": "No"}
+    south = [t(i, "open", "Very Difficult" if i < 2 else "Difficult") for i in range(25)] + [t(25, "open_ski_school_only")]
+    return {"captured_at": "2026-12-24T11:50:00.000Z",
+            "SnowReport": {"TotalOpenTrails": n_open, "TotalTrails": 103, "TotalOpenLifts": 10, "TotalLifts": 15,
+                           "BaseArea": {"Last24HoursCm": "0", "Last48HoursCm": "10"}},
+            "CurrentConditions": {"Summit": {"TemperatureC": "--", "WindStrengthKph": "--"}},
+            "MountainAreas": [{"Name": "South Side", "Trails": south, "Lifts": [{"Name": f"L{i}", "StatusEnglish": "scheduled"} for i in range(15)]},
+                              {"Name": "The Edge", "Trails": [t(i) for i in range(80)], "Lifts": []},
+                              {"Name": "Alpine Touring & Snowshoeing", "Trails": [t(i) for i in range(15)], "Lifts": []}]}
+
+
+def test_official_feed():
+    from snowreport.status import official
+    s = official(feed())
+    assert (s["trails_open"], s["lifts_open"], s["fetched"], s["reported"]) == (26, 10, "2026-12-24", "Thu Dec 24 06:50")
+    assert len(s["trails"]) == 106 and s["summit_temp_c"] is None and s["new_snow_48h_cm"] == 10
+    assert s["trails"][25]["name"] == "T25 (ski school only)" and not s["trails"][25]["open"]
+    _, html = render(TODAY, s, score_days(week(), s), NOTES, None)
+    assert "26 trails open (2 black)" in html and "◆ T0" in html
+
+
+def test_official_rejects_mismatched_totals():
     from snowreport.status import official
     with pytest.raises(ValueError):
-        official([{"url": "https://mtnpowder.com/feed", "body": {"Resorts": [{"MountainAreas": []}]}}])
+        official(feed(n_open=60))
 
 
 def test_environment_canada_highs_ignore_nights():

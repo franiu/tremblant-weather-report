@@ -59,7 +59,9 @@ def summary(status, days, prev):
         trip_line = f"all remaining days about {best}%"
     else:
         trip_line = f"best {at(best)} ({best}%), worst {at(worst)} ({worst}%)"
-    lines = [("🎿 Today:", f"{today['score']}%, {num(status['trails_open'])} trails open, "
+    expert = sum(t["open"] and t["difficulty"] in EXPERT for t in status.get("trails") or [])
+    blacks = f" ({expert} black)" if status.get("trails") else ""
+    lines = [("🎿 Today:", f"{today['score']}%, {num(status['trails_open'])} trails open{blacks}, "
               f"{num(status.get('new_snow_24h_cm'))} cm new, high {num(today['high'])} °C"),
              ("📅 Your trip:", trip_line)]
     if prev:
