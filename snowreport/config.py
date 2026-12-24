@@ -1,7 +1,6 @@
 """Fixed facts from the report spec."""
 from datetime import date
 
-RECIPIENT = "(removed)"
 TZ = "America/New_York"
 ARRIVE, DEPART = date(2026, 12, 22), date(2026, 12, 29)
 FIRST_RUN = date(2026, 12, 16)
@@ -12,7 +11,7 @@ SECTORS = ["Versant Sud", "Versant Nord", "Soleil", "Edge"]
 EXPERT = {"black", "double_black"}
 
 GREEN, AMBER, RED = "#2e7d32", "#f9a825", "#c62828"
-GREY, NAVY, LIGHT_GREEN = "#9e9e9e", "#1f3a5f", "#a5d6a7"
+NAVY, LIGHT_GREEN = "#1f3a5f", "#a5d6a7"
 
 
 def trip_day(d):

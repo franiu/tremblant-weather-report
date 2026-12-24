@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-23",
+  "today_score": 15,
+  "daily_scores": {
+    "2026-12-23": 15,
+    "2026-12-24": 10,
+    "2026-12-25": 35,
+    "2026-12-26": 40,
+    "2026-12-27": 25,
+    "2026-12-28": 50,
+    "2026-12-29": 65
+  },
+  "trails_open": 26,
+  "trails_total": 103,
+  "lifts_open": 10,
+  "lifts_total": 15,
+  "new_snow_24h_cm": 0.0,
+  "source_mode": "official",
+  "published_date": "2026-12-23"
+}

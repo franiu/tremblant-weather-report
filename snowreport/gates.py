@@ -1,4 +1,4 @@
-"""Quality gates (spec section 6). A report that fails is not sent."""
+"""Quality gates (spec section 6). A report that fails is not published."""
 import re
 
 from .render import SECTION_IDS
@@ -17,6 +17,4 @@ def check(html, today, status, forecast, blog, notes, state):
         bad.append("body too short to be the full report")
     if not notes.get("snowmaking") or not notes.get("plan"):
         bad.append("snowmaking or plan bullets missing")
-    if state and state.get("sent_date") == day:
-        bad.append("today's report was already sent")
     return bad

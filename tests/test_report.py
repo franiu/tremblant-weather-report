@@ -60,23 +60,22 @@ def test_color_and_confidence():
 
 
 def test_render_passes_gates_and_escapes():
-    subject, html = render(TODAY, status(), score_days(week(), status()), NOTES, None)
-    assert subject.startswith("Tremblant ski report – Dec 24: ")
+    html = render(TODAY, status(), score_days(week(), status()), NOTES, None)
     assert check(html, TODAY, status(), FRESH, FRESH, NOTES, None) == []
     assert "Run &lt;1&gt;" in html and "Run <1>" not in html
     assert "Arrival" not in html and "Departure" in html
 
 
-def test_gates_reject_stale_and_duplicate():
-    _, html = render(TODAY, status(), score_days(week(), status()), NOTES, None)
+def test_gates_reject_stale_data():
+    html = render(TODAY, status(), score_days(week(), status()), NOTES, None)
     old = {"fetched": "2026-12-23"}
-    bad = check(html, TODAY, status(), old, old, NOTES, {"sent_date": "2026-12-24"})
-    assert len(bad) == 3
+    bad = check(html, TODAY, status(), old, old, NOTES, None)
+    assert len(bad) == 2
 
 
 def test_fallback_status_without_trail_list():
     s = status(trails=[], sectors=None, new_snow_24h_cm=None, summit_temp_c=None, summit_wind_kmh=None)
-    _, html = render(TODAY, s, score_days(week(), s), NOTES, None)
+    html = render(TODAY, s, score_days(week(), s), NOTES, None)
     assert "All sectors" in html and "n/a" in html
 
 
@@ -113,7 +112,7 @@ def test_official_feed():
     assert (s["trails_open"], s["lifts_open"], s["fetched"], s["reported"]) == (26, 10, "2026-12-24", "Thu Dec 24 06:50")
     assert len(s["trails"]) == 106 and s["summit_temp_c"] is None and s["new_snow_48h_cm"] == 10
     assert s["trails"][25]["name"] == "T25 (ski school only)" and not s["trails"][25]["open"]
-    _, html = render(TODAY, s, score_days(week(), s), NOTES, None)
+    html = render(TODAY, s, score_days(week(), s), NOTES, None)
     assert "26 trails open (2 black)" in html and "◆ T0" in html
 
 

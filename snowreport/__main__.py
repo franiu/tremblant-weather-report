@@ -1,9 +1,9 @@
-"""python3 -m snowreport {forecast|status|build|sent}
+"""python3 -m snowreport {forecast|status|build|published}
 
 forecast  fetch the forecast into data/forecast.json
 status    inbox/official.json (from the Mac) or OpenSnow, plus the blog -> data/status.json and data/blog.json
-build     data/*.json -> data/report.html + data/email.json, if all gates pass
-sent      record today's report as sent; writes state/latest.json
+build     data/*.json -> data/index.html, if all gates pass
+published record today's report as published; writes state/latest.json
 """
 import json
 import sys
@@ -12,7 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import forecast, status
-from .config import DEPART, FIRST_RUN, RECIPIENT, TZ
+from .config import DEPART, FIRST_RUN, TZ
 from .gates import check
 from .render import render
 from .score import score_days
@@ -54,19 +54,18 @@ def build(today):
     if not days or days[0]["date"] != today.isoformat():
         sys.exit("forecast has no entry for today")
     notes["footnote"] = footnote(st, fc, blog)
-    subject, html = render(today, st, days, notes, state)
+    html = render(today, st, days, notes, state)
     problems = check(html, today, st, fc, blog, notes, state)
     if problems:
-        sys.exit("NOT SENDABLE: " + "; ".join(problems))
-    (DATA / "report.html").write_text(html)
-    save(DATA / "email.json", {"to": RECIPIENT, "subject": subject, "html_file": "data/report.html"})
+        sys.exit("NOT PUBLISHABLE: " + "; ".join(problems))
+    (DATA / "index.html").write_text(html)
     save(DATA / "pending_state.json", {
         "date": today.isoformat(), "today_score": days[0]["score"],
         "daily_scores": {d["date"]: d["score"] for d in days},
         "trails_open": st["trails_open"], "trails_total": st["trails_total"],
         "lifts_open": st["lifts_open"], "lifts_total": st["lifts_total"],
         "new_snow_24h_cm": st.get("new_snow_24h_cm"), "source_mode": st["mode"]})
-    print(subject)
+    print(f"Tremblant ski report – {today:%b} {today.day}: {days[0]['score']}%")
 
 
 def main():
@@ -84,11 +83,11 @@ def main():
         print(st["mode"], f"{st['trails_open']}/{st['trails_total']} trails, {st['lifts_open']}/{st['lifts_total']} lifts;", blog["title"])
     elif cmd == "build":
         build(today)
-    elif cmd == "sent":
+    elif cmd == "published":
         pending = load(DATA / "pending_state.json")
         if not pending or pending["date"] != today.isoformat():
             sys.exit("no report built today")
-        save(STATE, {**pending, "sent_date": today.isoformat()})
+        save(STATE, {**pending, "published_date": today.isoformat()})
     else:
         sys.exit(__doc__)
 
