@@ -144,3 +144,17 @@ def test_forecast_retries_when_busy(monkeypatch):
     replies.append(urllib.error.HTTPError("u", 404, "gone", {}, None))
     with pytest.raises(urllib.error.HTTPError):
         forecast.get("u", waits=(0,))
+
+
+def test_site_keeps_old_reports_and_updates_latest(tmp_path):
+    from datetime import datetime
+    from snowreport import site
+    st = {"today_score": 15, "trails_open": 26, "trails_total": 103, "lifts_open": 10, "lifts_total": 15}
+    page = "<title>x</title><main>{}</main>"
+    a = site.add(tmp_path, page.format("first"), st, datetime(2026, 12, 23, 22, 35))
+    b = site.add(tmp_path, page.format("second"), {**st, "today_score": 65}, datetime(2026, 12, 24, 8, 7))
+    assert (a, b) == ("2026-12-23-2235", "2026-12-24-0807")
+    assert "first" in (tmp_path / "reports" / a / "index.html").read_text()
+    assert "second" in (tmp_path / "latest" / "index.html").read_text()
+    index = (tmp_path / "index.html").read_text()
+    assert index.index(b) < index.index(a) and "Thu Dec 24" in index and "65%" in index

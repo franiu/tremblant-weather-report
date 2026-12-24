@@ -3,7 +3,7 @@
 forecast  fetch the forecast into data/forecast.json
 status    inbox/official.json (from the Mac) or OpenSnow, plus the blog -> data/status.json and data/blog.json
 build     data/*.json -> data/index.html, if all gates pass
-published record today's report as published; writes state/latest.json
+published add today's report to the site in docs/ and record it in state/latest.json
 """
 import json
 import sys
@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import forecast, status
+from . import forecast, site, status
 from .config import DEPART, FIRST_RUN, TZ
 from .gates import check
 from .render import render
@@ -87,7 +87,9 @@ def main():
         pending = load(DATA / "pending_state.json")
         if not pending or pending["date"] != today.isoformat():
             sys.exit("no report built today")
+        stamp = site.add(ROOT / "docs", (DATA / "index.html").read_text(), pending, datetime.now(ZoneInfo(TZ)))
         save(STATE, {**pending, "published_date": today.isoformat()})
+        print(f"docs/reports/{stamp}/")
     else:
         sys.exit(__doc__)
 
