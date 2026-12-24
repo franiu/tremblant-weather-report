@@ -127,3 +127,20 @@ def test_environment_canada_highs_ignore_nights():
         return {"period": {"value": {"en": name}}, "temperatures": {"temperature": [{"class": {"en": cls}, "value": {"en": v}}]}}
     p = {"properties": {"forecastGroup": {"forecasts": [f("Thursday", "high", 13), f("Thursday night", "low", -4), f("Friday", "high", -4)]}}}
     assert forecast.official(p, TODAY)[0] == {"2026-12-24": {"high": 13}, "2026-12-25": {"high": -4}}
+
+
+def test_forecast_retries_when_busy(monkeypatch):
+    import io
+    import urllib.error
+    replies = [urllib.error.HTTPError("u", 429, "busy", {}, None), io.BytesIO(b'{"ok": 1}')]
+
+    def fake(u, timeout):
+        r = replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    monkeypatch.setattr(forecast.urllib.request, "urlopen", fake)
+    assert forecast.get("u", waits=(0,)) == {"ok": 1}
+    replies.append(urllib.error.HTTPError("u", 404, "gone", {}, None))
+    with pytest.raises(urllib.error.HTTPError):
+        forecast.get("u", waits=(0,))

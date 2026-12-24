@@ -5,6 +5,8 @@ Canada's published Mont-Tremblant forecast adds a third daytime high. Values
 used for scoring are the mean; large differences are reported.
 """
 import json
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
@@ -26,9 +28,18 @@ def url(elevation, start, end):
         "start_date": start, "end_date": end}, safe=",")
 
 
-def get(u):
-    with urllib.request.urlopen(u, timeout=30) as r:
-        return json.load(r)
+def get(u, waits=(20, 60, 120)):
+    """Fetch JSON, waiting and retrying when the service is busy or unreachable."""
+    for wait in (*waits, None):
+        try:
+            with urllib.request.urlopen(u, timeout=30) as r:
+                return json.load(r)
+        except OSError as e:
+            code = getattr(e, "code", None)
+            if wait is None or (code and code != 429 and code < 500):
+                raise
+            print(f"forecast request failed ({e}); retrying in {wait} s")
+            time.sleep(wait)
 
 
 def wet_bulb(t, rh):
