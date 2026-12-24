@@ -1,0 +1,107 @@
+from datetime import date
+
+import pytest
+
+from snowreport import forecast
+from snowreport.config import trip_day
+from snowreport.gates import check
+from snowreport.render import render
+from snowreport.score import color, score_days, snowmaking
+
+TODAY = date(2026, 12, 24)
+
+
+def day(d="2026-12-24", **kw):
+    return {"date": d, "high": -5, "low": -12, "summit_high": -9, "summit_low": -16, "rain_mm": 0,
+            "snow_cm": 0, "wind": 15, "gust": 25, "wet_bulb": -9, "sources": 2, **kw}
+
+
+def status(**kw):
+    trails = [{"name": f"Run <{i}>", "sector": s, "difficulty": "black" if i % 2 else "blue",
+               "open": i < 3, "groomed": i == 0}
+              for s in ("Versant Sud", "Versant Nord", "Soleil", "Edge") for i in range(6)]
+    return {"mode": "official", "fetched": "2026-12-24", "trails": trails, "trails_open": 12, "trails_total": 24,
+            "lifts_open": 8, "lifts_total": 15, "new_snow_24h_cm": 2, "summit_temp_c": -9, "summit_wind_kmh": 20, **kw}
+
+
+NOTES = {"fetched": "2026-12-24", "snowmaking": ["a"], "plan": ["b"], "footnote": ["Sources: x"]}
+FRESH = {"fetched": "2026-12-24"}
+
+
+def week(**kw):
+    return [day(f"2026-12-{n}", **kw) for n in range(24, 30)]
+
+
+def test_trip_day():
+    assert [trip_day(date(2026, 12, n)) for n in (19, 21, 22, 24, 29)] == [-3, -1, 1, 3, 8]
+
+
+@pytest.mark.parametrize("wb,rain,want", [(-10, 0, "Excellent"), (-9.9, 0, "Good"), (-5, 0, "Good"),
+                                           (-2.5, 0, "Marginal"), (-2.4, 0, "None"), (-12, 5, "None")])
+def test_snowmaking_bands(wb, rain, want):
+    assert snowmaking(day(wet_bulb=wb, rain_mm=rain))[0] == want
+
+
+def test_rain_zeroes_thaw_factor_and_refreeze_lingers():
+    a, b, c = score_days([day(rain_mm=8, high=5), day("2026-12-25"), day("2026-12-26")], status())
+    assert a["factors"]["thaw"] == 0 and b["factors"]["thaw"] == 0.4 and c["factors"]["thaw"] == 1
+    assert a["score"] < b["score"] < c["score"]
+
+
+def test_powder_beats_dry_and_scores_are_multiples_of_five():
+    dry, snowy = score_days(week(), status()), score_days(week(snow_cm=12), status())
+    assert all(s["score"] > d["score"] for s, d in zip(snowy, dry))
+    assert all(0 <= x["score"] <= 100 and x["score"] % 5 == 0 for x in dry + snowy)
+
+
+def test_color_and_confidence():
+    assert len({color(60), color(55), color(25)}) == 3 and color(30) == color(55)
+    assert [d["confidence"] for d in score_days(week(), status())] == ["●●●"] * 3 + ["●●○"] * 3
+
+
+def test_render_passes_gates_and_escapes():
+    subject, html = render(TODAY, status(), score_days(week(), status()), NOTES, None)
+    assert subject.startswith("Tremblant ski report – Dec 24: ")
+    assert check(html, TODAY, status(), FRESH, FRESH, NOTES, None) == []
+    assert "Run &lt;1&gt;" in html and "Run <1>" not in html
+    assert "Arrival" not in html and "Departure" in html
+
+
+def test_gates_reject_stale_and_duplicate():
+    _, html = render(TODAY, status(), score_days(week(), status()), NOTES, None)
+    old = {"fetched": "2026-12-23"}
+    bad = check(html, TODAY, status(), old, old, NOTES, {"sent_date": "2026-12-24"})
+    assert len(bad) == 3
+
+
+def test_fallback_status_without_trail_list():
+    s = status(trails=[], sectors=None, new_snow_24h_cm=None, summit_temp_c=None, summit_wind_kmh=None)
+    _, html = render(TODAY, s, score_days(week(), s), NOTES, None)
+    assert "All sectors" in html and "n/a" in html
+
+
+def test_merge_averages_and_reports_disagreement():
+    a, b = ({k: v for k, v in day(high=h).items() if k not in ("date", "sources")} for h in (-6, 0))
+    days, notes = forecast.merge({"a": {"2026-12-26": a}, "b": {"2026-12-26": b}})
+    assert days[0]["high"] == -3 and notes == ["Dec 26: -6 vs 0 °C high"]
+
+
+def test_opensnow_parse():
+    from snowreport.status import opensnow
+    s = opensnow('0"\nLast 24 Hours \nResort Status: Open (25%)\nReported at Wed Dec 23 5:45am EST \n'
+                 '26 of 103\nTrails Open\n10 of 15\nLifts Open\n')
+    assert (s["trails_open"], s["trails_total"], s["lifts_open"], s["lifts_total"]) == (26, 103, 10, 15)
+    assert s["new_snow_24h_cm"] == 0 and s["reported"] == "Wed Dec 23 5:45am EST"
+
+
+def test_official_rejects_unexpected_feed():
+    from snowreport.status import official
+    with pytest.raises(ValueError):
+        official([{"url": "https://mtnpowder.com/feed", "body": {"Resorts": [{"MountainAreas": []}]}}])
+
+
+def test_environment_canada_highs_ignore_nights():
+    def f(name, cls, v):
+        return {"period": {"value": {"en": name}}, "temperatures": {"temperature": [{"class": {"en": cls}, "value": {"en": v}}]}}
+    p = {"properties": {"forecastGroup": {"forecasts": [f("Thursday", "high", 13), f("Thursday night", "low", -4), f("Friday", "high", -4)]}}}
+    assert forecast.official(p, TODAY)[0] == {"2026-12-24": {"high": 13}, "2026-12-25": {"high": -4}}
